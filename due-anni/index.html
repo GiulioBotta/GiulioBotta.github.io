@@ -907,11 +907,20 @@ function eyesOf(S, pred) {
       }
     }
     const lid = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || "#ffe3ea";
-    const line = "#" + [1, 3, 5].map(o => Math.round(parseInt(lid.slice(o, o + 2), 16) * 0.42).toString(16).padStart(2, "0")).join("");
+    // carattere tipico della pelle intorno, per riempire dove c'era l'iride
+    const chc = {};
+    for (const k of reg) {
+      const r = Math.floor(k / 1000), i = k % 1000;
+      for (let dr = -1; dr <= 1; dr++) for (let di = -1; di <= 1; di++) { const c = at(r + dr, i + di); if (c && c[1] === lid && !reg.has(key(r + dr, i + di))) chc[c[0]] = (chc[c[0]] || 0) + 1; }
+    }
+    const lidCh = Object.keys(chc).sort((a, b) => chc[b] - chc[a])[0] || "*";
+    const light = hsl(lid)[2] > 0.75;
+    const line = "#" + [1, 3, 5].map(o => Math.round(parseInt(lid.slice(o, o + 2), 16) * (light ? 0.68 : 0.42)).toString(16).padStart(2, "0")).join("");
+    const irisSet = new Set(comp.map(p => key(...p)));
     const mid = Math.round((r0 + r1) / 2 + 0.3), lw = Math.ceil((c1 - c0 + 1) * 0.5);
     for (const k of reg) {
       const r = Math.floor(k / 1000), i = k % 1000, ch = at(r, i)[0];
-      cells.set(k, r === mid && i >= c0 - lw && i <= c1 + lw ? ["-", line] : [ch === "@" || ch === "#" ? "%" : ch, lid]);
+      cells.set(k, r === mid && i >= c0 - lw && i <= c1 + lw ? ["-", line] : [irisSet.has(k) ? lidCh : ch, lid]);
     }
   }
   return (S._E = { cells });
