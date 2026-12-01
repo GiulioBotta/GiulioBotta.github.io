@@ -20,8 +20,8 @@ html,body{height:100%;height:100dvh;-webkit-text-size-adjust:100%;text-size-adju
 body{margin:0;background:radial-gradient(120% 80% at 50% 40%,var(--bg2),var(--bg) 70%);color:var(--ink);font:16px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;overflow:hidden;-webkit-tap-highlight-color:transparent}
 main{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:max(14px,env(safe-area-inset-top)) 12px max(14px,env(safe-area-inset-bottom))}
 #view{position:relative;overflow:hidden;flex:none;transform-origin:50% 55%;will-change:transform}
-#view.anim{transition:width .7s ease,height .7s ease}#view.anim #screen{transition:transform .7s ease}
-#screen{margin:0;line-height:1.1;font-weight:700;transform-origin:0 0;white-space:pre;user-select:none;text-shadow:0 0 6px currentColor}
+#screen{display:block;position:relative;margin:0;user-select:none;-webkit-user-select:none}
+#glow{position:absolute;left:0;top:0;opacity:.5;pointer-events:none;image-rendering:auto}
 #screen span{text-shadow:inherit}
 #screen .u{display:inline-block;width:var(--chw,0.6em);text-align:center;overflow:visible;font-family:"JetBrains Mono",ui-monospace,monospace}
 .ky{color:#ffd23f}.ko{color:#ff9f1c}.kb{color:#c98a55}.kg{color:#7bd389}.kG{color:#3fa35d}
@@ -87,7 +87,7 @@ body.portrait .ph{display:block}
 </div>
 <div id="stage">
 <main>
-  <div id="view"><pre id="screen" role="img" aria-label="Animazione ASCII della nostra storia"></pre></div>
+  <div id="view"><canvas id="glow" aria-hidden="true"></canvas><canvas id="screen" role="img" aria-label="Animazione ASCII della nostra storia"></canvas></div>
   <p id="cap" aria-live="polite"></p>
   <div id="end" hidden><h1 id="t1"></h1><p id="t2"></p><button id="again">↺ rivedi da capo</button></div>
   <nav id="dots" aria-label="scene"></nav>
@@ -1176,6 +1176,61 @@ function html(g) {
   return out;
 }
 
+// ---- disegno su canvas: ogni carattere (con colore e alone) viene preparato una volta in un atlante e poi solo copiato
+const KC = { y: "#ffd23f", o: "#ff9f1c", b: "#c98a55", g: "#7bd389", G: "#3fa35d", p: "#ff7aa2", r: "#ff3b5c", w: "#ffeef3", s: "#8fd3ff", c: "#4aa8d8", n: "#e9d8c6", k: "#24070f", d: "#7d5868" };
+const INK = "#ffe3ea", ctx = screen.getContext("2d"), glow = document.getElementById("glow");
+const R = { fs: 10, chw: 6, lh: 11, cur: null, tgt: null, anim: false, cssW: 0, cssH: 0, last: 0 };
+let fontsOk = false;
+const gctx = document.getElementById("glow").getContext("2d");
+const colOf = k => !k ? INK : k[0] === "#" ? k : (KC[k] || INK);
+function stepView(now) {
+  const T = R.tgt; if (!T) return;
+  if (!R.cur || !R.anim) R.cur = { ...T };
+  const dt = Math.min(0.1, Math.max(0, (now - (R.last || now)) / 1000)); R.last = now;
+  const a = 1 - Math.exp(-dt / 0.15); let moving = false;
+  for (const key of ["c0", "c1", "r0", "r1", "k"]) {
+    const d = T[key] - R.cur[key];
+    if (Math.abs(d) > (key === "k" ? 0.003 : 0.05)) { R.cur[key] += d * a; moving = true; } else R.cur[key] = T[key];
+  }
+  if (!moving) R.anim = false;
+  const C = R.cur, cssW = (C.c1 - C.c0 + 1) * R.chw * C.k, cssH = (C.r1 - C.r0 + 1) * R.lh * C.k;
+  if (Math.abs(cssW - R.cssW) > 0.3 || Math.abs(cssH - R.cssH) > 0.3) { R.cssW = cssW; R.cssH = cssH; screen.style.width = glow.style.width = cssW.toFixed(1) + "px"; screen.style.height = glow.style.height = cssH.toFixed(1) + "px"; }
+  const dpr = Math.min(2, devicePixelRatio || 1), nw = Math.ceil(cssW * dpr), nh = Math.ceil(cssH * dpr);
+  if (moving ? (nw > screen.width || nh > screen.height) : (nw !== screen.width || nh !== screen.height)) { screen.width = Math.max(nw, moving ? screen.width : 0); screen.height = Math.max(nh, moving ? screen.height : 0); }
+}
+function draw(g, now) {
+  stepView(now || performance.now());
+  const C = R.cur; if (!C || !R.cssW) return;
+  const BWp = screen.width, BHp = screen.height, sx = BWp / R.cssW, sy = BHp / R.cssH;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, BWp, BHp);
+  ctx.setTransform(C.k * sx, 0, 0, C.k * sy, -C.c0 * R.chw * C.k * sx, -C.r0 * R.lh * C.k * sy);
+  ctx.font = `700 ${R.fs.toFixed(2)}px "JetBrains Mono", ui-monospace, Menlo, monospace`;
+  ctx.textBaseline = "middle";
+  const c = g.c, kk = g.k, w = g.w, h = g.h, cwp = R.chw, lh = R.lh;
+  const x0 = Math.max(0, Math.floor(C.c0) - 1), x1 = Math.min(w, Math.ceil(C.c1) + 2), y0 = Math.max(0, Math.floor(C.r0) - 1), y1 = Math.min(h, Math.ceil(C.r1) + 2);
+  let fill = "";
+  for (let y = y0; y < y1; y++) {
+    const yy = y * lh + lh * 0.54, row = y * w;
+    let run = "", rk = null, rx = 0, pend = "";
+    const flush = () => { if (run) { if (fill !== rk) { ctx.fillStyle = rk; fill = rk; } ctx.fillText(run, rx * cwp, yy); } run = ""; pend = ""; };
+    for (let x = x0; x < x1; x++) {
+      const ch = c[row + x];
+      if (ch === " ") { if (run) pend += " "; continue; }
+      const col = colOf(kk[row + x]);
+      if (ch.charCodeAt(0) > 126) {           // simboli speciali: uno per cella, centrati
+        flush(); if (fill !== col) { ctx.fillStyle = col; fill = col; }
+        ctx.textAlign = "center"; ctx.fillText(ch, (x + 0.5) * cwp, yy); ctx.textAlign = "start"; continue;
+      }
+      if (col !== rk || !run) { flush(); rk = col; rx = x; run = ch; }
+      else { run += pend + ch; pend = ""; }
+    }
+    flush();
+  }
+  // alone luminoso: copia sfocata (dalla GPU) sotto il disegno
+  const GW = Math.max(1, Math.ceil(BWp / 4)), GH = Math.max(1, Math.ceil(BHp / 4));
+  if (glow.width !== GW || glow.height !== GH) { glow.width = GW; glow.height = GH; }
+  gctx.clearRect(0, 0, GW, GH); gctx.drawImage(screen, 0, 0, GW, GH);
+}
 function cells(g, S) {
   const a = [], f = S / g.s, gw = g.w;
   for (let i = 0; i < g.w * g.h; i++) if (g.c[i] !== " ") a.push({ x: (i % gw) * f, y: ((i / gw) | 0) * f, ch: g.c[i], k: g.k[i] });
@@ -1248,7 +1303,7 @@ function goTo(i, now = performance.now()) {
   else { P = prepMorph(A, B); morphD = phase === "scene" && i === idx + 1 && !browse ? MORPH : 1.4; phase = "morph"; }
   t0 = now; setCap(""); setDots(); refit();
 }
-function refit() { if (document.body.classList.contains("portrait")) { view.classList.add("anim"); fit(); } }
+function refit() { if (document.body.classList.contains("portrait")) { R.anim = true; fit(); } }
 function arrive(now) {
   idx = tgt; phase = "scene"; t0 = now; lastZ = 1; setZoom(1); setDots(); refit();
   if (idx === SCENES.length - 1) showEnd();
@@ -1283,7 +1338,7 @@ let T = null, camZ = 1, lastZ = 1;
 function setZoom(z) { if (Math.abs(z - camZ) > 0.0005) { camZ = z; view.style.transform = z === 1 ? "" : `scale(${z.toFixed(4)})`; } }
 function loop(now) {
   raf = requestAnimationFrame(loop);
-  if (now - lastDraw < (SCALE > 1 ? 50 : 33)) return;
+  if (now - lastDraw < 33) return;
   lastDraw = now;
   const t = (now - t0) / 1000;
   if (phase === "scene") {
@@ -1292,18 +1347,18 @@ function loop(now) {
     useScale(sc.scale || 1);
     if (sc.f !== sceneTripA) { const q = Math.min(1, t / (isFinite(sc.d) ? sc.d : 14)); lastZ = 1 + 0.06 * q * q * (3 - 2 * q); setZoom(lastZ); }
     const g = sc.f(sc.f === sceneTripA && browse ? t % sc.d : t);
-    lastGrid = g; screen.innerHTML = html(g);
+    lastGrid = g; draw(g, now);
     setCap(sc.cap ? sc.cap(g) : "");
   } else if (phase === "trans") {
     const p = t / T.d;
     setZoom(lastZ + (1 - lastZ) * Math.min(1, p / 0.3));
     if (p >= 1) { arrive(now); return; }
-    lastGrid = transFrame(T, p); screen.innerHTML = html(lastGrid);
+    lastGrid = transFrame(T, p); draw(lastGrid, now);
   } else if (phase === "morph") {
     const p = t / morphD;
     setZoom(lastZ + (1 - lastZ) * Math.min(1, p / 0.3));
     if (p >= 1) { arrive(now); return; }
-    lastGrid = morphFrame(P, p); screen.innerHTML = html(lastGrid);
+    lastGrid = morphFrame(P, p); draw(lastGrid, now);
   }
 }
 function typeInto(el, s, sp, tok) {
@@ -1327,6 +1382,8 @@ function start() {
   setScale(1); const A0 = grid(); lastGrid = A0; setScale(SCENES[0].scale || 1); P = prepMorph(A0, SCENES[0].f(0));
   setDots(); setCap("");
   cancelAnimationFrame(raf); raf = requestAnimationFrame(loop);
+  // prepara in anticipo le inquadrature delle scene, così i cambi scena non si inceppano
+  if (document.body.classList.contains("portrait")) { let q = 1; const pre = () => { if (q < SCENES.length) { const s0 = SCALE; cropOf(q++); setScale(s0); setTimeout(pre, 120); } }; setTimeout(pre, 400); }
 }
 document.getElementById("go").addEventListener("click", start);
 document.getElementById("again").addEventListener("click", start);
@@ -1374,20 +1431,22 @@ function fit() {
   const availW = short ? VW - Math.min(240, Math.max(170, VW * 0.3)) - 18 - 24 : VW * 0.97;
   const fs = Math.max(2.5, Math.min(availW / (W * cw), availH / (H * 1.1), 20 / SCALE));
   const chw = fs * cw, lh = fs * 1.1;
-  screen.style.fontSize = fs.toFixed(2) + "px";
   document.documentElement.style.setProperty("--chw", chw.toFixed(3) + "px");
   let cr = { c0: 0, c1: W - 1, r0: 0, r1: H - 1 }, k = 1;
   if (portrait && !short) {
     const c = curCrop(); if (c) cr = c;
     k = Math.max(1, Math.min(availW / ((cr.c1 - cr.c0 + 1) * chw), availH / ((cr.r1 - cr.r0 + 1) * lh)));
   }
-  view.style.width = ((cr.c1 - cr.c0 + 1) * chw * k).toFixed(1) + "px";
-  view.style.height = ((cr.r1 - cr.r0 + 1) * lh * k).toFixed(1) + "px";
-  screen.style.transform = `scale(${k.toFixed(4)}) translate(${(-cr.c0 * chw).toFixed(1)}px, ${(-cr.r0 * lh).toFixed(1)}px)`;
+  const changedBase = Math.abs(R.fs - fs) > 0.01 || Math.abs(R.chw - chw) > 0.01;
+  R.fs = fs; R.chw = chw; R.lh = lh; R.tgt = { ...cr, k };
+  if (changedBase) R.anim = false;
+  if (!R.anim) { R.cur = null; R.cssW = 0; }
+  stepView(performance.now());
+  if (phase === "idle" || !lastGrid) { /* ridisegna subito l'immagine ferma */ if (lastGrid) draw(lastGrid); }
 }
 addEventListener("resize", fit);
-measure(); (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { measure(); fit(); }); fit();
-useScale(2); screen.innerHTML = html(sceneFlowersB(0));
+measure(); (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { fontsOk = true; measure(); R.fs = 0; fit(); if (lastGrid) draw(lastGrid); }); fit();
+useScale(2); lastGrid = sceneFlowersB(0); fit(); draw(lastGrid);
 
 }
 </script>
