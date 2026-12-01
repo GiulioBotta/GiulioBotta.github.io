@@ -27,7 +27,7 @@ main{height:100%;display:flex;flex-direction:column;align-items:center;justify-c
 .ky{color:#ffd23f}.ko{color:#ff9f1c}.kb{color:#c98a55}.kg{color:#7bd389}.kG{color:#3fa35d}
 .kp{color:#ff7aa2}.kr{color:#ff3b5c}.kw{color:#ffeef3}.ks{color:#8fd3ff}.kc{color:#4aa8d8}
 .kn{color:#e9d8c6}.kk{color:#24070f;text-shadow:none}.kd{color:#7d5868}
-#cap{min-height:2.7em;max-width:36ch;margin:0;text-align:center;font:italic 400 clamp(18px,3.2vw,24px)/1.3 "Instrument Serif",Georgia,serif;color:var(--ink);text-wrap:balance;opacity:0;transition:opacity .6s}
+#cap{min-height:2.7em;max-width:36ch;margin:0;text-align:center;font:italic 400 clamp(18px,3.2vw,24px)/1.3 "Instrument Serif",Georgia,serif;color:var(--ink);opacity:0;transition:opacity .6s;transform:translateZ(0);will-change:opacity;overflow:hidden}
 #cap.on{opacity:1}
 #cap .ct{display:block;font-size:1.6em;line-height:1.1;color:var(--pink)}
 #dots{display:flex;gap:0}
@@ -1263,14 +1263,32 @@ function morphFrame(P, p) {
 }
 
 let idx = 0, phase = "idle", t0 = 0, P = null, lastCap = null, raf = 0, lastDraw = 0;
-function setCap(s) {
-  if (s === lastCap) return;
-  lastCap = s; capEl.textContent = "";
+function fillCap(el, s) {
+  el.textContent = "";
+  if (s) s = s.replace(/ (\S+)$/, "\u00a0$1");      // niente parola sola sull'ultima riga
   if (s && s.includes("|")) {
     const [a, b] = s.split("|"), t1 = document.createElement("span"), t2 = document.createElement("span");
-    t1.className = "ct"; t1.textContent = a; t2.textContent = b; capEl.append(t1, t2);
-  } else capEl.textContent = s || "";
+    t1.className = "ct"; t1.textContent = a; t2.textContent = b; el.append(t1, t2);
+  } else el.textContent = s || "";
+}
+function setCap(s) {
+  if (s === lastCap) return;
+  lastCap = s; fillCap(capEl, s);
   capEl.classList.toggle("on", !!s);
+}
+// altezza fissa per le didascalie: la più alta di tutte, così il riquadro non si accorcia mai
+// (Safari su iPhone a volte lascia disegnate le righe in più quando una scritta diventa più corta)
+let capKey = "";
+function sizeCap() {
+  capEl.style.minHeight = "";
+  const key = capEl.clientWidth + "|" + getComputedStyle(capEl).fontSize + "|" + document.body.className;
+  if (key === capKey && capEl.dataset.mh) { capEl.style.minHeight = capEl.dataset.mh; return; }
+  const all = SCENES.filter(sc => sc.cap && sc.f !== sceneTripA).map(sc => sc.cap({}))
+    .concat(CITIES.map(c => c.n + "|" + c.c), ["Poi abbiamo cominciato a girare il mondo insieme…"]);
+  const keep = lastCap; let mh = 0;
+  for (const s of all) { fillCap(capEl, s); mh = Math.max(mh, capEl.offsetHeight); }
+  fillCap(capEl, keep);
+  capKey = key; capEl.dataset.mh = Math.ceil(mh) + "px"; capEl.style.minHeight = capEl.dataset.mh;
 }
 function setDots() {
   if (dots.children.length !== SCENES.length) {
@@ -1443,6 +1461,7 @@ function fit() {
   if (!R.anim) { R.cur = null; R.cssW = 0; }
   stepView(performance.now());
   if (phase === "idle" || !lastGrid) { /* ridisegna subito l'immagine ferma */ if (lastGrid) draw(lastGrid); }
+  sizeCap();
 }
 addEventListener("resize", fit);
 measure(); (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { fontsOk = true; measure(); R.fs = 0; fit(); if (lastGrid) draw(lastGrid); }); fit();
