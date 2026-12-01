@@ -19,7 +19,9 @@
 html,body{height:100%;height:100dvh;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;background:radial-gradient(120% 80% at 50% 40%,var(--bg2),var(--bg) 70%);color:var(--ink);font:16px/1.5 "JetBrains Mono",ui-monospace,Menlo,monospace;overflow:hidden;-webkit-tap-highlight-color:transparent}
 main{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:max(14px,env(safe-area-inset-top)) 12px max(14px,env(safe-area-inset-bottom))}
-#screen{margin:0;line-height:1.1;font-weight:700;transform-origin:50% 55%;will-change:transform;white-space:pre;user-select:none;text-shadow:0 0 6px currentColor}
+#view{position:relative;overflow:hidden;flex:none;transform-origin:50% 55%;will-change:transform}
+#view.anim{transition:width .7s ease,height .7s ease}#view.anim #screen{transition:transform .7s ease}
+#screen{margin:0;line-height:1.1;font-weight:700;transform-origin:0 0;white-space:pre;user-select:none;text-shadow:0 0 6px currentColor}
 #screen span{text-shadow:inherit}
 #screen .u{display:inline-block;width:var(--chw,0.6em);text-align:center;overflow:visible;font-family:"JetBrains Mono",ui-monospace,monospace}
 .ky{color:#ffd23f}.ko{color:#ff9f1c}.kb{color:#c98a55}.kg{color:#7bd389}.kG{color:#3fa35d}
@@ -50,7 +52,7 @@ main{height:100%;display:flex;flex-direction:column;align-items:center;justify-c
 #intro p{margin:0;color:var(--dim);font-size:14px;max-width:46ch;text-wrap:balance}
 #go{min-height:52px;padding:0 26px;border:0;border-radius:26px;background:var(--pink);color:#2a0b17;font:700 16px "JetBrains Mono",monospace;cursor:pointer;box-shadow:0 0 24px rgba(255,122,162,.45)}
 body.short main{display:grid;grid-template-columns:auto minmax(170px,240px);grid-template-rows:1fr auto auto 1fr auto;column-gap:18px;row-gap:6px;align-items:center;justify-content:center;padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
-body.short #screen{grid-column:1;grid-row:1/-1;align-self:center;justify-self:center}
+body.short #view{grid-column:1;grid-row:1/-1;align-self:center;justify-self:center}
 body.short #cap{grid-column:2;grid-row:2;font-size:17px;min-height:0;max-width:none}
 body.short #cap .ct{font-size:1.45em}
 body.short #end{grid-column:2;grid-row:3}
@@ -80,13 +82,12 @@ body.portrait .ph{display:block}
 <div id="intro">
   <h2>un piccolo film per te ♥</h2>
   <p>fatto di caratteri · dura circa due minuti</p>
-  <p class="ph"><b aria-hidden="true">📱</b><br>gira il telefono in orizzontale</p>
+  <p class="ph"><b aria-hidden="true">📱</b><br>si vede ancora meglio in orizzontale</p>
   <button id="go">▶ inizia</button>
-  <button id="vert" class="ph">preferisco guardarlo in verticale</button>
 </div>
 <div id="stage">
 <main>
-  <pre id="screen" role="img" aria-label="Animazione ASCII della nostra storia"></pre>
+  <div id="view"><pre id="screen" role="img" aria-label="Animazione ASCII della nostra storia"></pre></div>
   <p id="cap" aria-live="polite"></p>
   <div id="end" hidden><h1 id="t1"></h1><p id="t2"></p><button id="again">↺ rivedi da capo</button></div>
   <nav id="dots" aria-label="scene"></nav>
@@ -1245,10 +1246,11 @@ function goTo(i, now = performance.now()) {
   tgt = i; lastZ = camZ;
   if (phase === "scene" && i === idx + 1 && nxt.in && TD[nxt.in]) { T = { A, B, type: nxt.in, dir: nxt.dir, d: TD[nxt.in] }; phase = "trans"; }
   else { P = prepMorph(A, B); morphD = phase === "scene" && i === idx + 1 && !browse ? MORPH : 1.4; phase = "morph"; }
-  t0 = now; setCap(""); setDots();
+  t0 = now; setCap(""); setDots(); refit();
 }
+function refit() { if (document.body.classList.contains("portrait")) { view.classList.add("anim"); fit(); } }
 function arrive(now) {
-  idx = tgt; phase = "scene"; t0 = now; lastZ = 1; setZoom(1); setDots();
+  idx = tgt; phase = "scene"; t0 = now; lastZ = 1; setZoom(1); setDots(); refit();
   if (idx === SCENES.length - 1) showEnd();
 }
 function hideEnd() { if (!endEl.hidden) { endTok++; endEl.hidden = true; document.getElementById("again").classList.remove("on"); fit(); } }
@@ -1278,7 +1280,7 @@ SCENES.forEach(s => { if (s.f === sceneTripA) s.d = TP.d; });
 function useScale(s) { setScale(s); if (s !== fitScale) { fitScale = s; fit(); } }
 function startMorph(now) { goTo(idx + 1, now); }
 let T = null, camZ = 1, lastZ = 1;
-function setZoom(z) { if (Math.abs(z - camZ) > 0.0005) { camZ = z; screen.style.transform = z === 1 ? "" : `scale(${z.toFixed(4)})`; } }
+function setZoom(z) { if (Math.abs(z - camZ) > 0.0005) { camZ = z; view.style.transform = z === 1 ? "" : `scale(${z.toFixed(4)})`; } }
 function loop(now) {
   raf = requestAnimationFrame(loop);
   if (now - lastDraw < (SCALE > 1 ? 50 : 33)) return;
@@ -1335,22 +1337,54 @@ const stage = document.getElementById("stage");
 function measure() {
   try { const c = document.createElement("canvas").getContext("2d"); c.font = '700 100px "JetBrains Mono", ui-monospace, monospace'; cw = c.measureText("M").width / 100 || 0.6; } catch (_) {}
 }
+// in verticale: zoom sulla parte della scena dove c'è il disegno
+const view = document.getElementById("view"), CROP = {};
+function cropOf(i) {
+  const full = { c0: 0, c1: W - 1, r0: 0, r1: H - 1 };
+  if (i < 0 || i >= SCENES.length) return null;
+  if (CROP[i]) return CROP[i].s === undefined || CROP[i].s === SCALE ? CROP[i] : full;
+  const sc = SCENES[i];
+  if (sc.f === sceneTripA) return full;
+  const s0 = SCALE; setScale(sc.scale || 1);
+  const d = isFinite(sc.d) && sc.d > 0 ? sc.d : 4;
+  let c0 = W, c1 = -1, r0 = H, r1 = -1;
+  for (const q of [0.02, 0.3, 0.55, 0.8, 0.97]) {
+    const g = sc.f(q * d);
+    for (let p = 0; p < g.c.length; p++) if (g.c[p] !== " ") { const x = p % g.w, y = (p / g.w) | 0; if (x < c0) c0 = x; if (x > c1) c1 = x; if (y < r0) r0 = y; if (y > r1) r1 = y; }
+  }
+  const sz = SCALE; setScale(s0);
+  if (c1 < 0) return (CROP[i] = { s: sz, c0: 0, c1: BW * sz - 1, r0: 0, r1: BH * sz - 1 });
+  return (CROP[i] = { s: sz, c0: Math.max(0, c0 - 2), c1: Math.min(BW * sz - 1, c1 + 2), r0: Math.max(0, r0 - 1), r1: Math.min(BH * sz - 1, r1 + 1) });
+}
+function curCrop() {
+  if (phase === "scene" || phase === "idle") return cropOf(Math.max(0, idx));
+  const a = cropOf(idx), b = cropOf(tgt);
+  if (!a) return b; if (!b) return a;
+  return { c0: Math.min(a.c0, b.c0), c1: Math.max(a.c1, b.c1), r0: Math.min(a.r0, b.r0), r1: Math.max(a.r1, b.r1) };
+}
 function fit() {
   const portrait = innerHeight > innerWidth && matchMedia("(pointer: coarse)").matches;
-  const rot = portrait && !noRot;
   document.body.classList.toggle("portrait", portrait);
-  document.body.classList.toggle("rot", rot);
-  const VW = rot ? innerHeight : innerWidth, VH = rot ? innerWidth : innerHeight;
-  stage.style.width = rot ? VW + "px" : ""; stage.style.height = rot ? VH + "px" : "";
+  document.body.classList.remove("rot");
+  const VW = innerWidth, VH = innerHeight;
+  stage.style.width = ""; stage.style.height = "";
   const short = VH < 500;
   document.body.classList.toggle("short", short);
-  const availH = short ? VH - 18 : VH - (endEl.hidden ? 190 : 300);
+  const availH = short ? VH - 18 : VH - (endEl.hidden ? (portrait ? 230 : 190) : 300);
   const availW = short ? VW - Math.min(240, Math.max(170, VW * 0.3)) - 18 - 24 : VW * 0.97;
   const fs = Math.max(2.5, Math.min(availW / (W * cw), availH / (H * 1.1), 20 / SCALE));
+  const chw = fs * cw, lh = fs * 1.1;
   screen.style.fontSize = fs.toFixed(2) + "px";
-  document.documentElement.style.setProperty("--chw", (fs * cw).toFixed(3) + "px");
+  document.documentElement.style.setProperty("--chw", chw.toFixed(3) + "px");
+  let cr = { c0: 0, c1: W - 1, r0: 0, r1: H - 1 }, k = 1;
+  if (portrait && !short) {
+    const c = curCrop(); if (c) cr = c;
+    k = Math.max(1, Math.min(availW / ((cr.c1 - cr.c0 + 1) * chw), availH / ((cr.r1 - cr.r0 + 1) * lh)));
+  }
+  view.style.width = ((cr.c1 - cr.c0 + 1) * chw * k).toFixed(1) + "px";
+  view.style.height = ((cr.r1 - cr.r0 + 1) * lh * k).toFixed(1) + "px";
+  screen.style.transform = `scale(${k.toFixed(4)}) translate(${(-cr.c0 * chw).toFixed(1)}px, ${(-cr.r0 * lh).toFixed(1)}px)`;
 }
-document.getElementById("vert").addEventListener("click", () => { noRot = true; fit(); start(); });
 addEventListener("resize", fit);
 measure(); (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { measure(); fit(); }); fit();
 useScale(2); screen.innerHTML = html(sceneFlowersB(0));
